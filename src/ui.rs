@@ -964,7 +964,7 @@ impl App {
         let agent = self.agent.borrow();
         let askpass = self.askpass.borrow();
         let (Some(agent), Some(askpass)) = (agent.as_ref(), askpass.as_ref()) else { return };
-        let l = session::ssh_command(&m, key.as_ref(), &agent.r(), askpass, &[]);
+        let l = session::ssh_command(&m, key.as_ref(), &agent.r(), askpass, &[], None);
         let how = match (&key, m.password.as_ref().is_some_and(|p| !p.is_empty())) {
             (Some(k), _) => format!("avec la clé {}", k.name),
             (None, true) => "avec le mot de passe du coffre".into(),

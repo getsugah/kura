@@ -199,8 +199,10 @@ pub struct Launch {
     pub env: Vec<String>,
 }
 
-pub fn ssh_command(m: &Machine, key: Option<&Key>, agent: &AgentRef, askpass: &Askpass, extra: &[&str]) -> Launch {
+/// `opts` : options ssh (placées avant la destination) ; `remote` : commande à exécuter (après).
+pub fn ssh_command(m: &Machine, key: Option<&Key>, agent: &AgentRef, askpass: &Askpass, opts: &[&str], remote: Option<&str>) -> Launch {
     let mut argv: Vec<String> = vec!["ssh".into()];
+    argv.extend(opts.iter().map(|s| s.to_string()));
     let mut env = vec![format!("SSH_AUTH_SOCK={}", agent.sock.display())];
     argv.extend(["-o".into(), format!("IdentityAgent={}", agent.sock.display())]);
     argv.extend(["-o".into(), "StrictHostKeyChecking=accept-new".into()]);
@@ -219,7 +221,9 @@ pub fn ssh_command(m: &Machine, key: Option<&Key>, agent: &AgentRef, askpass: &A
         argv.extend(["-p".into(), m.port.to_string()]);
     }
     argv.push(format!("{}@{}", m.user, m.host));
-    argv.extend(extra.iter().map(|s| s.to_string()));
+    if let Some(r) = remote {
+        argv.push(r.to_string());
+    }
     Launch { argv, env }
 }
 
@@ -329,12 +333,19 @@ pub fn probe(m: &Machine, keys: &[Key], agent_sock: &std::path::Path, pub_dir: &
 /// avec le mot de passe du coffre via le relais. Renvoie le journal en cas d'échec.
 pub fn deploy_key(m: &Machine, key: &Key, agent: &AgentRef, askpass: &Askpass) -> Result<(), String> {
     let line = crate::vault::pub_core(&key.public) + " " + key.public.split_whitespace().nth(2).unwrap_or("kura");
+    // $2 = corps base64 de la clé : une ligne existante avec options (from=…, command=…)
+    // compte comme « déjà installée » et n'est jamais doublée sans ses restrictions.
+    let blob = key.public.split_whitespace().nth(1).unwrap_or("");
+    if blob.is_empty() {
+        return Err("Clé publique illisible.".into());
+    }
     let script = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && \
-                  (grep -qxF \"$1\" ~/.ssh/authorized_keys || printf '%s\\n' \"$1\" >> ~/.ssh/authorized_keys)";
-    let remote = format!("sh -c '{}' kura '{}'", script.replace('\'', "'\\''"), line.replace('\'', "'\\''"));
+                  (grep -qF \"$2\" ~/.ssh/authorized_keys || printf '%s\\n' \"$1\" >> ~/.ssh/authorized_keys)";
+    let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let remote = format!("sh -c {} kura {} {}", q(script), q(&line), q(blob));
     let mut mm = m.clone();
     mm.key_id = None;
-    let l = ssh_command(&mm, None, agent, askpass, &["-o", "BatchMode=no", "-o", "ConnectTimeout=8", &remote]);
+    let l = ssh_command(&mm, None, agent, askpass, &["-o", "BatchMode=no", "-o", "ConnectTimeout=8"], Some(&remote));
     let mut cmd = Command::new(&l.argv[0]);
     cmd.args(&l.argv[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for e in &l.env {
@@ -379,5 +390,30 @@ mod tests {
         // mauvais jeton : refus
         assert_eq!(run_client(&ap.sock, "faux", "password: ").0, 1);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Test réel (à lancer à la main) : redéployer une clé DÉJÀ présente ne doit rien changer.
+    /// KURA_TEST_HOST=user@hote KURA_TEST_KEY=~/.ssh/cle cargo test -- --ignored redeploiement
+    #[test]
+    #[ignore]
+    fn redeploiement_sans_doublon() {
+        let target = std::env::var("KURA_TEST_HOST").expect("KURA_TEST_HOST");
+        let keyp = std::env::var("KURA_TEST_KEY").expect("KURA_TEST_KEY");
+        let k = crate::importer::read_key(std::path::Path::new(&keyp)).expect("clé lisible").key;
+        let (user, host) = target.split_once('@').unwrap();
+        let m = Machine { user: user.into(), host: host.into(), port: 22, ..Default::default() };
+        let mut agent = Agent::start();
+        agent.load_keys(std::slice::from_ref(&k));
+        let ap = Askpass::start(&agent.dir);
+        let sum = || {
+            let l = ssh_command(&m, Some(&k), &agent.r(), &ap, &["-o", "BatchMode=yes"], Some("sha256sum ~/.ssh/authorized_keys"));
+            let out = Command::new(&l.argv[0]).args(&l.argv[1..]).env("SSH_AUTH_SOCK", &agent.sock).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).to_string()
+        };
+        let before = sum();
+        assert!(!before.is_empty(), "lecture impossible");
+        deploy_key(&m, &k, &agent.r(), &ap).expect("déploiement");
+        assert_eq!(before, sum(), "authorized_keys a changé");
+        agent.stop();
     }
 }
