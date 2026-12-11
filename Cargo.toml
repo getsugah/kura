@@ -2,19 +2,54 @@
 name = "kura"
 version = "0.1.0"
 edition = "2021"
-description = "Kura (蔵) — tes connexions SSH : coffre chiffré, terminal à onglets, SFTP"
+description = "Kura (蔵) — tes connexions SSH : coffre chiffré, terminal à onglets, clés"
 license = "GPL-3.0-or-later"
+authors = ["getsugah"]
 
 [dependencies]
 gtk = { package = "gtk4", version = "0.11", features = ["v4_12"] }
-adw = { package = "libadwaita", version = "0.9", features = ["v1_5"] }
+adw = { package = "libadwaita", version = "0.9", features = ["v1_6"] }
 vte = { package = "vte4", version = "0.10" }
 age = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
-libc = "0.2"
 
 [profile.release]
 lto = "thin"
 strip = true
+
+[package.metadata.deb]
+maintainer = "getsugah <145899987+getsugah@users.noreply.github.com>"
+copyright = "2026, getsugah"
+license-file = ["LICENSE", "0"]
+section = "net"
+priority = "optional"
+# écrit à la main : Debian 13 (trixie) et plus récent
+depends = "libc6 (>= 2.39), libgcc-s1, libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.6), libvte-2.91-gtk4-0 (>= 0.76), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libcairo2, libgraphene-1.0-0, libgdk-pixbuf-2.0-0, openssh-client"
+extended-description = """\
+Toutes tes connexions SSH au même endroit : nom personnalisé, adresse et port, \
+identifiant et mot de passe dans un coffre chiffré (age), clé SSH associée, \
+terminal intégré à onglets, bouton pour passer du mot de passe à la clé, \
+import depuis ~/.ssh et export chiffré de toute la configuration."""
+assets = [
+    ["target/release/kura", "usr/bin/", "755"],
+    ["packaging/io.github.getsugah.kura.desktop", "usr/share/applications/", "644"],
+    ["packaging/io.github.getsugah.kura.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+    ["README.md", "usr/share/doc/kura/", "644"],
+]
+
+[package.metadata.generate-rpm]
+summary = "Kura — tes connexions SSH : coffre chiffré, terminal à onglets, clés"
+assets = [
+    { source = "target/release/kura", dest = "/usr/bin/kura", mode = "755" },
+    { source = "packaging/io.github.getsugah.kura.desktop", dest = "/usr/share/applications/io.github.getsugah.kura.desktop", mode = "644" },
+    { source = "packaging/io.github.getsugah.kura.svg", dest = "/usr/share/icons/hicolor/scalable/apps/io.github.getsugah.kura.svg", mode = "644" },
+    { source = "README.md", dest = "/usr/share/doc/kura/README.md", mode = "644", doc = true },
+]
+
+[package.metadata.generate-rpm.requires]
+gtk4 = ">= 4.12"
+libadwaita = ">= 1.6"
+vte291-gtk4 = ">= 0.76"
+openssh-clients = "*"

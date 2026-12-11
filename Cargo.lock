@@ -1014,7 +1014,6 @@ dependencies = [
  "age",
  "gtk4",
  "libadwaita",
- "libc",
  "serde",
  "serde_json",
  "vte4",

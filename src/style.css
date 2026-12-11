@@ -1,0 +1,95 @@
+/* Kura — style tableau de bord (repris de la maquette v1) */
+@define-color kbg #0d1517;
+@define-color kpanel #132024;
+@define-color kcard #182a2f;
+@define-color kcard2 #1d3237;
+@define-color kline #24403f;
+@define-color kteal #2ec4b6;
+@define-color kteal2 #1a8f86;
+@define-color korange #ff8a3d;
+@define-color kyellow #f2c14e;
+@define-color kred #ef5b5b;
+@define-color ktxt #e6f1ef;
+@define-color kmute #8aa6a3;
+@define-color kdim #5d7775;
+@define-color window_bg_color #0d1517;
+@define-color view_bg_color #0d1517;
+@define-color headerbar_bg_color #142427;
+@define-color accent_bg_color #2ec4b6;
+@define-color accent_color #2ec4b6;
+@define-color dialog_bg_color #132024;
+@define-color popover_bg_color #132024;
+@define-color card_bg_color #182a2f;
+
+window.kura { background: @kbg; color: @ktxt; }
+.kura headerbar { background: linear-gradient(180deg, #17282c, #111d20); border-bottom: 1px solid @kline; box-shadow: none; }
+
+.logo-k { min-width: 30px; min-height: 30px; border-radius: 8px; font-size: 16px; font-weight: 700; color: white;
+  background: linear-gradient(135deg, @korange, #ff5f6d); box-shadow: 0 0 14px alpha(@korange, .4); }
+.logo-name { font-weight: 800; font-size: 16px; }
+.logo-sub { color: @kmute; font-size: 12px; }
+.vault-pill { padding: 4px 12px; border-radius: 20px; background: alpha(@kteal, .10); border: 1px solid alpha(@kteal, .35);
+  color: @kteal; font-weight: 700; font-size: 12px; }
+.vault-pill .sub { color: @kmute; font-weight: 500; }
+
+button.kbtn { padding: 6px 12px; border-radius: 8px; background: alpha(white, .05); border: 1px solid alpha(white, .08); font-weight: 600; }
+button.kbtn:hover { background: alpha(white, .09); }
+button.pri { background: linear-gradient(135deg, @kteal, @kteal2); color: #04201d; border: none; font-weight: 700; }
+button.org { background: linear-gradient(135deg, @korange, #ff6b3d); color: #2a1200; border: none; font-weight: 700; }
+button.danger { color: @kred; }
+
+/* colonne machines */
+.side { background: @kpanel; border-right: 1px solid @kline; }
+.side searchentry { margin: 14px 14px 10px 14px; background: #0b1416; border: 1px solid @kline; border-radius: 9px; min-height: 34px; }
+.stat { background: @kcard; border: 1px solid @kline; border-radius: 10px; padding: 7px 10px; }
+.stat .num { font-size: 19px; font-weight: 800; }
+.stat .cap { font-size: 11px; color: @kmute; }
+.stat.g .num { color: @kteal; } .stat.y .num { color: @kyellow; } .stat.o .num { color: @kdim; }
+.grp { padding: 10px 6px 4px 6px; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: @kmute; }
+list.machines { background: transparent; }
+list.machines row { border-radius: 10px; margin: 2px 0; padding: 7px 8px; border: 1px solid transparent; }
+list.machines row:hover { background: alpha(white, .03); }
+list.machines row:selected { background: linear-gradient(90deg, alpha(@kteal, .14), alpha(@kteal, .03)); border-color: alpha(@kteal, .35); color: @ktxt; }
+.ic { min-width: 34px; min-height: 34px; border-radius: 9px; background: @kcard2; font-size: 16px; }
+.mname { font-weight: 700; }
+.mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; font-size: 11.5px; color: @kmute; }
+.pill { font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 10px; }
+.st-key { background: alpha(@kteal, .14); color: @kteal; }
+.st-pw { background: alpha(@kyellow, .14); color: @kyellow; }
+.st-off { background: alpha(white, .05); color: @kdim; }
+.st-bad { background: alpha(@kred, .14); color: @kred; }
+.tag { background: alpha(white, .05); color: @kmute; }
+row.offline { opacity: .55; }
+button.add { margin: 10px 14px 14px 14px; padding: 9px; border-radius: 10px; border: 1px dashed alpha(@kteal, .5); color: @kteal; background: transparent; font-weight: 700; }
+
+/* centre */
+.center tabbar .box { background: @kpanel; border-bottom: 1px solid @kline; }
+.center tabbar tab:selected { box-shadow: inset 0 2px 0 @korange; }
+.termbox { background: #070d0e; }
+.empty { background: #070d0e; }
+.empty .title { font-size: 20px; font-weight: 800; }
+.empty .k { font-size: 54px; }
+
+/* fiche */
+.det { background: @kpanel; border-left: 1px solid @kline; }
+.hero { background: linear-gradient(135deg, #1f3a3c, #15282b); border: 1px solid @kline; border-radius: 14px; padding: 16px; }
+.hero .hname { font-size: 19px; font-weight: 800; }
+.kcard { background: @kcard; border: 1px solid @kline; border-radius: 12px; padding: 12px 14px; }
+.kcard .h { font-size: 11px; color: @kmute; letter-spacing: 1px; font-weight: 800; margin-bottom: 4px; }
+.kcard .lbl { color: @kmute; }
+.kcard .val { font-family: "JetBrains Mono", monospace; font-weight: 600; font-size: 12.5px; }
+.kcard .row { padding: 5px 0; border-bottom: 1px solid alpha(white, .03); }
+.kb { min-width: 34px; min-height: 34px; border-radius: 9px; background: alpha(@korange, .14); color: @korange; font-size: 16px; }
+.warn { background: linear-gradient(135deg, alpha(@kyellow, .11), alpha(@korange, .08)); border: 1px solid alpha(@kyellow, .35); border-radius: 12px; padding: 12px 14px; }
+.warn .wt { color: @kyellow; font-weight: 800; }
+.warn .wp { color: @kmute; font-size: 12px; }
+.good { background: alpha(@kteal, .07); border: 1px solid alpha(@kteal, .3); border-radius: 12px; padding: 12px 14px; }
+.good .wt { color: @kteal; font-weight: 800; }
+
+/* écran de verrouillage */
+.lock { background: radial-gradient(circle at 50% 30%, #18302f, @kbg 70%); }
+.lockcard { background: @kpanel; border: 1px solid @kline; border-radius: 18px; padding: 28px; box-shadow: 0 20px 60px alpha(black, .5); }
+.lockcard .big { font-size: 26px; font-weight: 800; }
+.lockcard .sub { color: @kmute; }
+.err { color: @kred; font-weight: 600; }
+.hint { color: @kmute; font-size: 12px; }

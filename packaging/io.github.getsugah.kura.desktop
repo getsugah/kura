@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kura
+GenericName=Connexions SSH
+Comment=Tes connexions SSH : coffre chiffré, terminal à onglets, clés
+Exec=kura
+Icon=io.github.getsugah.kura
+Terminal=false
+Categories=Network;RemoteAccess;System;GTK;
+Keywords=ssh;terminal;serveur;clé;coffre;sftp;
+StartupNotify=true
