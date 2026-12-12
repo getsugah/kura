@@ -14,10 +14,49 @@ use zeroize::Zeroize;
 
 #[path = "files.rs"]
 mod files;
+#[path = "agentui.rs"]
+mod agentui;
+
+/// Signal d'arrêt reçu (voir build()).
+static STOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `kura --background` : démarrer sans afficher la fenêtre.
+pub static BACKGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+thread_local! {
+    static CURRENT: RefCell<Option<Rc<App>>> = const { RefCell::new(None) };
+}
+
+/// `kura --revoke` (relayé à l'instance principale par GApplication / D-Bus).
+pub fn cli_revoke() {
+    CURRENT.with(|c| {
+        if let Some(a) = c.borrow().as_ref() {
+            a.revoke_all(true);
+        }
+    });
+}
 
 pub struct App {
     /// mode démonstration (KURA_DEMO=1) : coffre en mémoire, jamais enregistré
     demo: bool,
+    app: adw::Application,
+    // agent SSH central
+    prefs: RefCell<crate::prefs::Prefs>,
+    central: RefCell<Option<crate::central::Central>>,
+    confirm_tx: std::sync::mpsc::Sender<crate::central::ConfirmReq>,
+    confirm_rx: std::sync::mpsc::Receiver<crate::central::ConfirmReq>,
+    tray: RefCell<Option<ksni::blocking::Handle<crate::tray::Tray>>>,
+    tray_tx: std::sync::mpsc::Sender<crate::tray::TrayEvent>,
+    tray_rx: std::sync::mpsc::Receiver<crate::tray::TrayEvent>,
+    logind: RefCell<Option<crate::logind::Watch>>,
+    hold: RefCell<Option<gio::ApplicationHoldGuard>>,
+    quitting: Cell<bool>,
+    copied_secret: Cell<bool>,
+    agent_btn: gtk::MenuButton,
+    agent_pop: gtk::Box,
+    lock_agent: gtk::Box,
+    lock_agent_lbl: gtk::Label,
+    lock_agent_btn: gtk::Button,
     win: adw::ApplicationWindow,
     toasts: adw::ToastOverlay,
     stack: gtk::Stack,
@@ -124,6 +163,16 @@ pub fn build(app: &adw::Application) {
     card.set_halign(gtk::Align::Center);
     card.set_vexpand(true);
     lock_page.append(&card);
+    let lock_agent = gtk::Box::new(gtk::Orientation::Horizontal, 10);
+    lock_agent.add_css_class("lock-agent");
+    lock_agent.set_halign(gtk::Align::Center);
+    lock_agent.set_margin_bottom(24);
+    let lock_agent_lbl = lbl("", &["hint"]);
+    let lock_agent_btn = btn("⛔ Révoquer toutes les clés", &["danger"]);
+    lock_agent.append(&lock_agent_lbl);
+    lock_agent.append(&lock_agent_btn);
+    lock_agent.set_visible(false);
+    lock_page.append(&lock_agent);
 
     // ---------------------------------------------------------------- en-tête
     let header = adw::HeaderBar::new();
@@ -136,6 +185,18 @@ pub fn build(app: &adw::Application) {
     let lock_label = lbl("🔓 Coffre ouvert", &["vault-pill"]);
     lock_label.set_margin_start(14);
     tbox.append(&lock_label);
+    let agent_pop = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    agent_pop.set_margin_top(10);
+    agent_pop.set_margin_bottom(10);
+    agent_pop.set_margin_start(10);
+    agent_pop.set_margin_end(10);
+    agent_pop.set_size_request(320, -1);
+    let pop = gtk::Popover::new();
+    pop.set_child(Some(&agent_pop));
+    let agent_btn = gtk::MenuButton::builder().label("🔑 Agent").popover(&pop).build();
+    agent_btn.add_css_class("agent-pill");
+    agent_btn.set_margin_start(6);
+    tbox.append(&agent_btn);
     header.pack_start(&tbox);
     header.set_title_widget(Some(&gtk::Label::new(None)));
     let b_lock = btn("🔒 Verrouiller", &[]);
@@ -260,8 +321,27 @@ pub fn build(app: &adw::Application) {
     toasts.set_child(Some(&stack));
     win.set_content(Some(&toasts));
 
+    let (confirm_tx, confirm_rx) = std::sync::mpsc::channel();
+    let (tray_tx, tray_rx) = std::sync::mpsc::channel();
     let a = Rc::new(App {
         demo: std::env::var_os("KURA_DEMO").is_some(),
+        app: app.clone(),
+        prefs: RefCell::new(crate::prefs::load()),
+        central: RefCell::new(None),
+        confirm_tx,
+        confirm_rx,
+        tray: RefCell::new(None),
+        tray_tx,
+        tray_rx,
+        logind: RefCell::new(None),
+        hold: RefCell::new(None),
+        quitting: Cell::new(false),
+        copied_secret: Cell::new(false),
+        agent_btn: agent_btn.clone(),
+        agent_pop,
+        lock_agent,
+        lock_agent_lbl,
+        lock_agent_btn: lock_agent_btn.clone(),
         win: win.clone(),
         toasts,
         stack,
@@ -290,6 +370,12 @@ pub fn build(app: &adw::Application) {
         files: files_panel,
     });
     a.connect_files();
+    {
+        let a2 = a.clone();
+        pop.connect_show(move |_| a2.fill_agent_popover());
+        let a2 = a.clone();
+        lock_agent_btn.connect_clicked(move |_| a2.revoke_all(true));
+    }
 
     // ---------------------------------------------------------------- signaux
     {
@@ -396,20 +482,38 @@ pub fn build(app: &adw::Application) {
     }
     {
         let a2 = a.clone();
-        win.connect_close_request(move |_| {
-            a2.password.borrow_mut().zeroize();
-            if let Some(mut ag) = a2.agent.borrow_mut().take() { ag.stop() }
-            glib::Propagation::Proceed
-        });
+        win.connect_close_request(move |_| a2.on_close_request());
     }
 
     a.show_lock();
+    CURRENT.with(|c| *c.borrow_mut() = Some(a.clone()));
+    a.init_agent();
+    // SIGTERM / SIGINT / SIGHUP (fin de session…) : arrêt propre, agents compris
+    extern "C" fn on_signal(_: libc::c_int) {
+        STOP.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        unsafe { libc::signal(sig, on_signal as *const () as libc::sighandler_t) };
+    }
+    {
+        let a2 = a.clone();
+        glib::timeout_add_local(Duration::from_millis(200), move || {
+            if STOP.load(std::sync::atomic::Ordering::Relaxed) {
+                a2.quit_all();
+                return glib::ControlFlow::Break;
+            }
+            glib::ControlFlow::Continue
+        });
+    }
     if a.demo {
         a.start_demo();
     }
     // NB : les gestionnaires de signaux tiennent des Rc<App> forts, donc l'App vit
     // aussi longtemps que la fenêtre (cf. leçon Musubi : jamais de Weak seul).
-    win.present();
+    let background = BACKGROUND.load(std::sync::atomic::Ordering::Relaxed) && a.central.borrow().is_some();
+    if !background {
+        win.present();
+    }
 }
 
 impl App {
@@ -459,12 +563,15 @@ impl App {
         glib::spawn_future_local(async move {
             let pw2 = pw.clone();
             let res = gio::spawn_blocking(move || {
-                if creating {
+                let mut pw2 = pw2;
+                let r = if creating {
                     let v = Vault::default();
                     vault::save(&v, &pw2).map(|_| v)
                 } else {
                     vault::load(&pw2)
-                }
+                };
+                pw2.zeroize();
+                r
             })
             .await
             .unwrap_or_else(|_| Err(vault::VaultError::Other("erreur interne".into())));
@@ -475,6 +582,8 @@ impl App {
                     a.opened(v, creating);
                 }
                 Err(e) => {
+                    let mut pw = pw;
+                    pw.zeroize();
                     a.lock_err.set_text(&e.to_string());
                     a.lock_pw.grab_focus();
                 }
@@ -494,9 +603,13 @@ impl App {
         let empty = v.machines.is_empty();
         *self.vault.borrow_mut() = Some(v);
         self.idle.set(Instant::now());
+        // le mot de passe maître ne reste pas dans les champs de saisie
+        self.lock_pw.set_text("");
+        self.lock_pw2.set_text("");
         self.stack.set_visible_child_name("main");
         self.rebuild_list();
         self.probe_all();
+        self.agent_after_unlock();
         if (fresh || empty) && !self.demo {
             self.import_pc_dialog();
         }
@@ -510,9 +623,14 @@ impl App {
         if let Some(ap) = self.askpass.borrow_mut().take() { ap.clear() }
         *self.vault.borrow_mut() = None;
         *self.selected.borrow_mut() = None;
+        // un mot de passe copié ne reste pas dans le presse-papiers
+        if self.copied_secret.replace(false) {
+            self.win.clipboard().set_text("");
+        }
         self.rebuild_list();
         self.render_detail();
         self.show_lock();
+        self.agent_after_vault_lock();
     }
 
     fn tick_autolock(self: &Rc<Self>) {
@@ -541,9 +659,13 @@ impl App {
         let keys = importer::discover_keys(&found);
         let mut v = Vault::default();
         let mut by_path = HashMap::new();
+        let demo_agent = std::env::var("KURA_DEMO_AGENT").ok();
         for k in keys.into_iter().filter(|k| !k.protected) {
             by_path.insert(k.path.clone(), k.key.id.clone());
-            v.keys.push(k.key);
+            let mut key = k.key;
+            key.agent = demo_agent.is_some();
+            key.confirm = demo_agent.as_deref() == Some("confirm");
+            v.keys.push(key);
         }
         for f in found {
             let mut m = f.machine;
@@ -560,6 +682,14 @@ impl App {
         }
         if let (Some(id), Some(_)) = (sel, std::env::var_os("KURA_DEMO_FILES")) {
             self.open_files(&id);
+        }
+        if std::env::var("KURA_DEMO_DIALOG").as_deref() == Ok("agent") {
+            self.agent_settings_dialog();
+        }
+        // verrouillage du coffre programmé (tests de la politique de l'agent)
+        if let Some(secs) = std::env::var("KURA_DEMO_LOCK").ok().and_then(|s| s.parse::<u32>().ok()) {
+            let a = self.clone();
+            glib::timeout_add_seconds_local_once(secs, move || a.lock());
         }
     }
 
@@ -781,6 +911,7 @@ impl App {
                 let a = self.clone();
                 cp.connect_clicked(move |b| {
                     b.clipboard().set_text(&pw);
+                    a.copied_secret.set(true);
                     a.toast("Mot de passe copié.");
                 });
                 pwbox.append(&pl);
@@ -1168,7 +1299,7 @@ impl App {
             nm.port = e_port.value() as u16;
             nm.user = user;
             let pw = e_pw.text().to_string();
-            nm.password = if pw.is_empty() { None } else { Some(pw) };
+            nm.password = if pw.is_empty() { None } else { Some(pw.into()) };
             nm.notes = e_notes.text().to_string();
             let ks = e_key.selected();
             let keys = a.vault.borrow().as_ref().map(|v| v.keys.clone()).unwrap_or_default();
@@ -1202,7 +1333,8 @@ impl App {
         let failed = self.agent.borrow().as_ref().map(|a| a.failed.clone()).unwrap_or_default();
         for k in &v.keys {
             let used = v.machines.iter().filter(|m| m.key_id.as_deref() == Some(k.id.as_str())).count();
-            let sub = format!("{} · {}{} · utilisée par {} machine(s)", k.kind(), k.fingerprint,
+            let sub = format!("{} · {}{}{} · utilisée par {} machine(s)", k.kind(), k.fingerprint,
+                if k.agent { if k.confirm { " · agent central (avec confirmation)" } else { " · agent central" } } else { "" },
                 if failed.contains(&k.name) { " · ⚠ protégée par phrase de passe, non chargée" } else { "" }, used);
             let row = adw::ActionRow::builder().title(&k.name).subtitle(&sub).build();
             let cp = gtk::Button::with_label("Copier la clé publique");
@@ -1235,6 +1367,10 @@ impl App {
         }
         page.add(&g);
         let g2 = adw::PreferencesGroup::new();
+        let agent_row = adw::ButtonRow::builder().title("Agent SSH central : choisir les clés autorisées…").build();
+        let a = self.clone();
+        agent_row.connect_activated(move |_| a.agent_settings_dialog());
+        g2.add(&agent_row);
         let gen = adw::ButtonRow::builder().title("Créer une nouvelle clé ED25519").build();
         let a = self.clone();
         let tv = adw::ToolbarView::new();
@@ -1471,7 +1607,8 @@ impl App {
 
 /// Crée une clé ED25519 sans phrase de passe (elle est protégée par le coffre).
 fn generate_key(comment: &str) -> Result<Key, String> {
-    let dir = session::runtime_dir().join("gen");
+    let base = session::runtime_dir();
+    let dir = base.join("gen");
     let _ = std::fs::create_dir_all(&dir);
     let name = format!("kura_ed25519_{}", &vault::new_id()[..6]);
     let path = dir.join(&name);
@@ -1485,8 +1622,7 @@ fn generate_key(comment: &str) -> Result<Key, String> {
         return Err("ssh-keygen a échoué.".into());
     }
     let k = importer::read_key(&path).ok_or("Clé créée illisible.")?;
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}.pub", path.display()));
+    let _ = std::fs::remove_dir_all(&base);
     let mut key = k.key;
     key.name = name;
     Ok(key)

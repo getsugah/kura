@@ -12,6 +12,49 @@ use zeroize::Zeroize;
 pub const FORMAT: &str = "kura";
 pub const VERSION: u32 = 1;
 
+/// Texte secret (mot de passe, clé privée) : effacé de la mémoire à la destruction de
+/// chaque copie, jamais affiché par Debug.
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(String);
+
+impl std::ops::Deref for Secret {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<String> for Secret {
+    fn from(s: String) -> Self {
+        Secret(s)
+    }
+}
+
+impl From<&str> for Secret {
+    fn from(s: &str) -> Self {
+        Secret(s.to_string())
+    }
+}
+
+impl Zeroize for Secret {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Secret(***)")
+    }
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Machine {
     pub id: String,
@@ -24,7 +67,7 @@ pub struct Machine {
     pub port: u16,
     pub user: String,
     #[serde(default)]
-    pub password: Option<String>,
+    pub password: Option<Secret>,
     #[serde(default)]
     pub key_id: Option<String>,
     #[serde(default)]
@@ -49,10 +92,16 @@ pub struct Key {
     pub id: String,
     pub name: String,
     /// Clé privée au format OpenSSH (texte), uniquement dans le coffre chiffré.
-    pub private: String,
+    pub private: Secret,
     pub public: String,
     #[serde(default)]
     pub fingerprint: String,
+    /// Autorisée dans l'agent SSH central (sinon : seulement pour Kura).
+    #[serde(default)]
+    pub agent: bool,
+    /// Demander confirmation à chaque utilisation par l'agent central (ssh-add -c).
+    #[serde(default)]
+    pub confirm: bool,
 }
 
 impl Key {
@@ -283,6 +332,7 @@ mod tests {
             private: "-----BEGIN OPENSSH PRIVATE KEY-----\nxx\n-----END OPENSSH PRIVATE KEY-----\n".into(),
             public: "ssh-ed25519 AAAAC3Nza test@pc".into(),
             fingerprint: "SHA256:abc".into(),
+            ..Default::default()
         });
         v.machines.push(Machine {
             id: "m1".into(),
@@ -305,6 +355,23 @@ mod tests {
         assert!(data.starts_with(b"age-encryption.org/v1"));
         assert!(!String::from_utf8_lossy(&data).contains("sécret"));
         assert_eq!(decrypt(&data, "maître").unwrap(), v);
+    }
+
+    #[test]
+    fn coffre_02_compatible_et_cles_non_exposees() {
+        // coffre écrit par la 0.2 : pas de champs agent / confirm
+        let old = r#"{"format":"kura","version":1,"machines":[],"keys":[{"id":"k","name":"n","private":"P","public":"ssh-ed25519 AAAA x"}],"settings":{"lock_minutes":15}}"#;
+        let v: Vault = serde_json::from_str(old).unwrap();
+        assert!(!v.keys[0].agent && !v.keys[0].confirm);
+        assert_eq!(&*v.keys[0].private, "P");
+    }
+
+    #[test]
+    fn secret_jamais_affiche() {
+        let k = Key { private: "-----BEGIN clé très secrète".into(), ..Default::default() };
+        assert!(!format!("{k:?}").contains("très secrète"));
+        let m = Machine { password: Some("motdepasse".into()), ..Default::default() };
+        assert!(!format!("{m:?}").contains("motdepasse"));
     }
 
     #[test]

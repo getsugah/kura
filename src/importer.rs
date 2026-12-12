@@ -357,7 +357,7 @@ pub fn read_key(path: &Path) -> Option<FoundKey> {
     if public.is_empty() { return None }
     Some(FoundKey {
         path: path.to_path_buf(),
-        key: Key { id: new_id(), name, private, fingerprint: fingerprint(&public), public },
+        key: Key { id: new_id(), name, private: private.into(), fingerprint: fingerprint(&public), public, agent: false, confirm: false },
         protected,
     })
 }

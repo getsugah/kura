@@ -1,6 +1,10 @@
+mod central;
 mod importer;
+mod logind;
+mod prefs;
 mod session;
 mod sftp;
+mod tray;
 mod ui;
 mod vault;
 
@@ -13,6 +17,20 @@ fn main() -> gtk::glib::ExitCode {
     if std::env::var_os("KURA_ASKPASS_TOKEN").is_some() {
         std::process::exit(session::askpass_client());
     }
+    // gardien d'un ssh-agent (voir central::spawn_agent)
+    {
+        let a: Vec<String> = std::env::args().collect();
+        if a.get(1).map(String::as_str) == Some("--agent-watchdog") {
+            if let Some(sock) = a.get(2) {
+                std::process::exit(central::watchdog_main(sock));
+            }
+            std::process::exit(2);
+        }
+    }
+    // appelé par l'agent central (ssh-add -c) : demander la confirmation à Kura
+    if std::env::var_os("KURA_CONFIRM_SOCK").is_some() {
+        std::process::exit(central::confirm_client());
+    }
     if std::env::args().nth(1).as_deref() == Some("--scan") {
         scan();
         return gtk::glib::ExitCode::SUCCESS;
@@ -21,15 +39,40 @@ fn main() -> gtk::glib::ExitCode {
         println!("kura {}", env!("CARGO_PKG_VERSION"));
         return gtk::glib::ExitCode::SUCCESS;
     }
+    let args: Vec<String> = std::env::args().collect();
+    let has = |f: &str| args.iter().skip(1).any(|a| a == f);
     let app = adw::Application::builder().application_id(APP_ID).build();
+    // action relayée à l'instance principale (instance unique GApplication, D-Bus)
+    let revoke = gtk::gio::SimpleAction::new("revoke", None);
+    revoke.connect_activate(|_, _| ui::cli_revoke());
+    app.add_action(&revoke);
+    if has("--revoke") {
+        if app.register(None::<&gtk::gio::Cancellable>).is_ok() && app.is_remote() {
+            app.activate_action("revoke", None);
+            if let Some(c) = app.dbus_connection() {
+                let _ = c.flush_sync(None::<&gtk::gio::Cancellable>);
+            }
+            println!("Toutes les clés de l'agent Kura ont été révoquées.");
+        } else {
+            println!("Kura ne tourne pas : aucun agent central actif.");
+        }
+        return gtk::glib::ExitCode::SUCCESS;
+    }
+    if has("--background") {
+        ui::BACKGROUND.store(true, std::sync::atomic::Ordering::Relaxed);
+        if app.register(None::<&gtk::gio::Cancellable>).is_ok() && app.is_remote() {
+            return gtk::glib::ExitCode::SUCCESS; // déjà lancé
+        }
+    }
     app.connect_activate(|app| {
-        if let Some(w) = app.active_window() {
+        if let Some(w) = app.windows().first() {
             w.present();
             return;
         }
         ui::build(app);
     });
-    app.run()
+    // nos options sont traitées ici ; GApplication ne voit que le nom du programme
+    app.run_with_args(&args[..1])
 }
 
 /// `kura --scan` : inventaire et état des connexions de ce PC, sans toucher au coffre.

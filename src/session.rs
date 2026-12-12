@@ -14,11 +14,14 @@ use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Dossier privé (0700) propre à chaque appel : kura-<pid>-<n>.
 pub fn runtime_dir() -> PathBuf {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let base = std::env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| std::env::temp_dir());
-    let d = base.join(format!("kura-{}", std::process::id()));
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = base.join(format!("kura-{}-{n}", std::process::id()));
     let _ = std::fs::create_dir_all(d.join("cles"));
     let _ = std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o700));
     d
@@ -37,6 +40,22 @@ impl AgentRef {
     }
 }
 
+/// Dossiers kura-<pid> d'instances disparues : agent orphelin tué, dossier supprimé.
+fn sweep_orphans() {
+    let base = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+    let Ok(rd) = std::fs::read_dir(&base) else { return };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        // kura-<pid>-<n> (ou kura-<pid> des versions précédentes)
+        let Some(pid) = n.strip_prefix("kura-").and_then(|p| p.split('-').next()).and_then(|p| p.parse::<u32>().ok()) else { continue };
+        if pid == std::process::id() || std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            continue;
+        }
+        crate::central::kill_stale(&e.path().join("agent.sock"));
+        let _ = std::fs::remove_dir_all(e.path());
+    }
+}
+
 pub struct Agent {
     child: Option<Child>,
     pub sock: PathBuf,
@@ -47,22 +66,10 @@ pub struct Agent {
 
 impl Agent {
     pub fn start() -> Agent {
+        sweep_orphans();
         let dir = runtime_dir();
         let sock = dir.join("agent.sock");
-        let _ = std::fs::remove_file(&sock);
-        let child = Command::new("ssh-agent")
-            .arg("-D")
-            .arg("-a")
-            .arg(&sock)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .ok();
-        for _ in 0..50 {
-            if sock.exists() { break }
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        let child = crate::central::spawn_agent(&sock, &[]).ok();
         Agent { child, sock, dir, failed: vec![] }
     }
 
@@ -106,8 +113,7 @@ impl Agent {
 
     pub fn stop(&mut self) {
         if let Some(mut c) = self.child.take() {
-            let _ = c.kill();
-            let _ = c.wait();
+            crate::central::stop_agent(&mut c, &self.sock);
         }
         let _ = std::fs::remove_dir_all(&self.dir);
     }
@@ -125,14 +131,14 @@ impl Drop for Agent {
 #[derive(Clone)]
 pub struct Askpass {
     pub sock: PathBuf,
-    tokens: Arc<Mutex<HashMap<String, String>>>,
+    tokens: Arc<Mutex<HashMap<String, crate::vault::Secret>>>,
 }
 
 impl Askpass {
     pub fn start(dir: &std::path::Path) -> Askpass {
         let sock = dir.join("askpass.sock");
         let _ = std::fs::remove_file(&sock);
-        let tokens: Arc<Mutex<HashMap<String, String>>> = Arc::default();
+        let tokens: Arc<Mutex<HashMap<String, crate::vault::Secret>>> = Arc::default();
         if let Ok(l) = UnixListener::bind(&sock) {
             let _ = std::fs::set_permissions(&sock, std::fs::Permissions::from_mode(0o600));
             let t = tokens.clone();
@@ -147,7 +153,7 @@ impl Askpass {
 
     pub fn token_for(&self, password: &str) -> String {
         let t = crate::vault::new_id() + &crate::vault::new_id();
-        self.tokens.lock().unwrap().insert(t.clone(), password.to_string());
+        self.tokens.lock().unwrap().insert(t.clone(), password.into());
         t
     }
 
@@ -156,7 +162,7 @@ impl Askpass {
     }
 }
 
-fn serve(s: UnixStream, tokens: &Arc<Mutex<HashMap<String, String>>>) -> std::io::Result<()> {
+fn serve(s: UnixStream, tokens: &Arc<Mutex<HashMap<String, crate::vault::Secret>>>) -> std::io::Result<()> {
     s.set_read_timeout(Some(Duration::from_secs(5)))?;
     let mut r = BufReader::new(s.try_clone()?);
     let mut token = String::new();
@@ -339,8 +345,9 @@ pub fn deploy_key(m: &Machine, key: &Key, agent: &AgentRef, askpass: &Askpass) -
     if blob.is_empty() {
         return Err("Clé publique illisible.".into());
     }
-    let script = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && \
-                  (grep -qF \"$2\" ~/.ssh/authorized_keys || printf '%s\\n' \"$1\" >> ~/.ssh/authorized_keys)";
+    // rien n'est écrit (ni même la date touchée) si la clé est déjà là
+    let script = "umask 077; mkdir -p ~/.ssh && \
+                  (grep -qF \"$2\" ~/.ssh/authorized_keys 2>/dev/null || printf '%s\\n' \"$1\" >> ~/.ssh/authorized_keys)";
     let q = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
     let remote = format!("sh -c {} kura {} {}", q(script), q(&line), q(blob));
     let mut mm = m.clone();
@@ -406,7 +413,7 @@ mod tests {
         agent.load_keys(std::slice::from_ref(&k));
         let ap = Askpass::start(&agent.dir);
         let sum = || {
-            let l = ssh_command(&m, Some(&k), &agent.r(), &ap, &["-o", "BatchMode=yes"], Some("sha256sum ~/.ssh/authorized_keys"));
+            let l = ssh_command(&m, Some(&k), &agent.r(), &ap, &["-o", "BatchMode=yes"], Some("sha256sum ~/.ssh/authorized_keys; stat -c %Y ~/.ssh/authorized_keys"));
             let out = Command::new(&l.argv[0]).args(&l.argv[1..]).env("SSH_AUTH_SOCK", &agent.sock).output().unwrap();
             String::from_utf8_lossy(&out.stdout).to_string()
         };

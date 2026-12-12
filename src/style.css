@@ -105,3 +105,10 @@ list.files { background: transparent; }
 list.files row { border-radius: 7px; padding: 4px 8px; }
 list.files row:selected { background: alpha(@korange, .14); color: @ktxt; }
 .fsize { color: @kdim; font-size: 11.5px; min-width: 70px; }
+
+/* agent SSH central */
+menubutton.agent-pill > button { padding: 3px 12px; border-radius: 20px; font-weight: 700; font-size: 12px; }
+menubutton.agent-pill.on > button { background: alpha(@korange, .12); border: 1px solid alpha(@korange, .45); color: @korange; }
+menubutton.agent-pill.empty > button { background: alpha(white, .04); border: 1px solid alpha(white, .10); color: @kmute; }
+menubutton.agent-pill.off > button { background: transparent; border: 1px dashed alpha(white, .12); color: @kdim; }
+.lock-agent { background: @kpanel; border: 1px solid @kline; border-radius: 12px; padding: 8px 14px; }

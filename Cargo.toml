@@ -1,6 +1,6 @@
 [package]
 name = "kura"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Kura (蔵) — tes connexions SSH : coffre chiffré, terminal à onglets, clés, fichiers SFTP"
 license = "GPL-3.0-or-later"
@@ -14,6 +14,8 @@ age = { version = "0.13", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 zeroize = "1"
+ksni = { version = "0.3", features = ["blocking"] }
+libc = "0.2"
 
 [profile.release]
 lto = "thin"
