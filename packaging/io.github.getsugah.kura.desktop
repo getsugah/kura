@@ -2,7 +2,7 @@
 Type=Application
 Name=Kura
 GenericName=Connexions SSH
-Comment=Tes connexions SSH : coffre chiffré, terminal à onglets, clés
+Comment=Gestionnaire de connexions SSH : coffre chiffré, terminal à onglets, SFTP
 Exec=kura
 Icon=io.github.getsugah.kura
 Terminal=false

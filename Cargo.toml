@@ -2,7 +2,7 @@
 name = "kura"
 version = "0.3.0"
 edition = "2021"
-description = "Kura (蔵) — tes connexions SSH : coffre chiffré, terminal à onglets, clés, fichiers SFTP"
+description = "Kura (蔵) — gestionnaire de connexions SSH : coffre chiffré, terminal à onglets, SFTP, agent SSH central"
 license = "GPL-3.0-or-later"
 authors = ["getsugah"]
 
@@ -30,7 +30,7 @@ priority = "optional"
 # écrit à la main : Debian 13 (trixie) et plus récent
 depends = "libc6 (>= 2.39), libgcc-s1, libgtk-4-1 (>= 4.12), libadwaita-1-0 (>= 1.6), libvte-2.91-gtk4-0 (>= 0.76), libglib2.0-0t64 | libglib2.0-0, libpango-1.0-0, libcairo2, libgraphene-1.0-0, libgdk-pixbuf-2.0-0, openssh-client"
 extended-description = """\
-Toutes tes connexions SSH au même endroit : nom personnalisé, adresse et port, \
+Gestionnaire de connexions SSH : fiches machines (nom, adresse, port), \
 identifiant et mot de passe dans un coffre chiffré (age), clé SSH associée, \
 terminal intégré à onglets, bouton pour passer du mot de passe à la clé, \
 import depuis ~/.ssh et export chiffré de toute la configuration."""
@@ -42,7 +42,7 @@ assets = [
 ]
 
 [package.metadata.generate-rpm]
-summary = "Kura — tes connexions SSH : coffre chiffré, terminal à onglets, clés"
+summary = "Kura — gestionnaire de connexions SSH : coffre chiffré, terminal à onglets, SFTP"
 assets = [
     { source = "target/release/kura", dest = "/usr/bin/kura", mode = "755" },
     { source = "packaging/io.github.getsugah.kura.desktop", dest = "/usr/share/applications/io.github.getsugah.kura.desktop", mode = "644" },
