@@ -1,5 +1,6 @@
 mod importer;
 mod session;
+mod sftp;
 mod ui;
 mod vault;
 

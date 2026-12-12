@@ -12,6 +12,9 @@ use std::time::{Duration, Instant};
 use vte::prelude::*;
 use zeroize::Zeroize;
 
+#[path = "files.rs"]
+mod files;
+
 pub struct App {
     /// mode démonstration (KURA_DEMO=1) : coffre en mémoire, jamais enregistré
     demo: bool,
@@ -44,6 +47,8 @@ pub struct App {
     tabs: adw::TabView,
     center: gtk::Stack,
     detail: gtk::Box,
+    // explorateur SFTP
+    files: files::Panel,
 }
 
 fn lbl(text: &str, css: &[&str]) -> gtk::Label {
@@ -150,7 +155,7 @@ pub fn build(app: &adw::Application) {
     let side = gtk::Box::new(gtk::Orientation::Vertical, 0);
     side.add_css_class("side");
     side.set_size_request(330, -1);
-    let search = gtk::SearchEntry::builder().placeholder_text("Rechercher une machine…").build();
+    let search = gtk::SearchEntry::builder().placeholder_text("Rechercher une machine…").margin_start(14).margin_end(14).margin_top(14).margin_bottom(10).build();
     side.append(&search);
     let stats = gtk::Box::new(gtk::Orientation::Horizontal, 8);
     stats.set_homogeneous(true);
@@ -224,9 +229,17 @@ pub fn build(app: &adw::Application) {
     det_sc.add_css_class("det");
     det_sc.set_size_request(350, -1);
 
+    let files_panel = files::Panel::new();
+    let vpaned = gtk::Paned::new(gtk::Orientation::Vertical);
+    vpaned.set_start_child(Some(&center));
+    vpaned.set_end_child(Some(&files_panel.root));
+    vpaned.set_resize_end_child(false);
+    vpaned.set_shrink_end_child(false);
+    vpaned.set_position(470);
+    vpaned.set_hexpand(true);
     let body = gtk::Box::new(gtk::Orientation::Horizontal, 0);
     body.append(&side);
-    body.append(&center);
+    body.append(&vpaned);
     body.append(&det_sc);
     let main = gtk::Box::new(gtk::Orientation::Vertical, 0);
     main.append(&header);
@@ -274,7 +287,9 @@ pub fn build(app: &adw::Application) {
         tabs,
         center,
         detail,
+        files: files_panel,
     });
+    a.connect_files();
 
     // ---------------------------------------------------------------- signaux
     {
@@ -490,6 +505,7 @@ impl App {
     fn lock(self: &Rc<Self>) {
         self.password.borrow_mut().zeroize();
         self.password.borrow_mut().clear();
+        self.close_files();
         if let Some(mut ag) = self.agent.borrow_mut().take() { ag.stop() }
         if let Some(ap) = self.askpass.borrow_mut().take() { ap.clear() }
         *self.vault.borrow_mut() = None;
@@ -539,8 +555,11 @@ impl App {
         });
         *self.selected.borrow_mut() = sel.clone();
         self.opened(v, false);
-        if let (Some(id), Some(_)) = (sel, std::env::var_os("KURA_DEMO_TERM")) {
+        if let (Some(id), Some(_)) = (sel.clone(), std::env::var_os("KURA_DEMO_TERM")) {
             self.open_terminal(&id);
+        }
+        if let (Some(id), Some(_)) = (sel, std::env::var_os("KURA_DEMO_FILES")) {
+            self.open_files(&id);
         }
     }
 
@@ -885,10 +904,12 @@ impl App {
         g.set_column_spacing(8);
         g.set_column_homogeneous(true);
         let open = btn("▶ Ouvrir un terminal", &["pri"]);
+        let fbtn = btn("📁 Fichiers", &[]);
         let edit = btn("✎ Modifier", &[]);
         let check = btn("↻ Vérifier", &[]);
         let del = btn("🗑 Supprimer", &["danger"]);
-        g.attach(&open, 0, 0, 2, 1);
+        g.attach(&open, 0, 0, 1, 1);
+        g.attach(&fbtn, 1, 0, 1, 1);
         g.attach(&edit, 0, 1, 1, 1);
         g.attach(&check, 1, 1, 1, 1);
         g.attach(&del, 0, 2, 2, 1);
@@ -896,6 +917,9 @@ impl App {
         let a = self.clone();
         let id = m.id.clone();
         open.connect_clicked(move |_| a.open_terminal(&id));
+        let a = self.clone();
+        let id = m.id.clone();
+        fbtn.connect_clicked(move |_| a.open_files(&id));
         let a = self.clone();
         let id = m.id.clone();
         edit.connect_clicked(move |_| a.edit_dialog(Some(&id)));

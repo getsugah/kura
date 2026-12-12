@@ -18,6 +18,11 @@ Toutes tes connexions SSH au même endroit, dans une appli de bureau GTK4 / liba
   surnoms de `sshmenu`. Les fichiers de `~/.ssh` ne sont ni modifiés ni supprimés.
 - **Export / import `.kura`** : toute la configuration (machines, clés, mots de passe) dans un fichier
   chiffré avec le mot de passe de ton choix. Il s'ouvre aussi sans Kura : `age -d fichier.kura`.
+- **Explorateur de fichiers SFTP** (bouton « 📁 Fichiers ») : deux volets, ce PC et la machine.
+  Envoyer / télécharger (fichiers et dossiers entiers, avec progression), nouveau dossier, renommer,
+  supprimer. Même connexion que le terminal (clés du coffre, mot de passe relayé). Une suppression sur
+  ce PC passe par la corbeille ; sur la machine, elle est définitive et demande confirmation.
+  Double-clic pour entrer dans un dossier, Ctrl+clic pour sélectionner plusieurs éléments.
 
 ## Fichiers
 
@@ -38,7 +43,3 @@ Toutes tes connexions SSH au même endroit, dans une appli de bureau GTK4 / liba
     packaging/build-fedora.sh    # .rpm Fedora 44 (conteneur podman)
 
 Dépendances de compilation Debian : `libgtk-4-dev libadwaita-1-dev libvte-2.91-gtk4-dev`.
-
-## Pas encore là
-
-Explorateur de fichiers SFTP (étape 4).
