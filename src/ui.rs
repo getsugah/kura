@@ -789,6 +789,22 @@ impl App {
 
     fn probe(self: &Rc<Self>, ids: Vec<String>) {
         let Some(v) = self.vault.borrow().clone() else { return };
+        // démo (captures) : états imposés « Nom=key:nom_de_clé;Nom=pw;Nom=off »
+        if let (true, Ok(spec)) = (self.demo, std::env::var("KURA_DEMO_STATUS")) {
+            for part in spec.split(';') {
+                let Some((name, st)) = part.split_once('=') else { continue };
+                let Some(m) = v.machines.iter().find(|m| m.name == name) else { continue };
+                let s = match st.split_once(':') {
+                    Some(("key", k)) => Status::Key(v.keys.iter().find(|x| x.name == k).map(|x| x.id.clone()).unwrap_or_default()),
+                    _ if st == "pw" => Status::Password,
+                    _ => Status::Offline,
+                };
+                self.apply_status(&m.id.clone(), s);
+            }
+            self.rebuild_list();
+            self.render_detail();
+            return;
+        }
         let (sock, dir) = match self.agent.borrow().as_ref() {
             Some(ag) => (ag.sock.clone(), ag.dir.join("cles")),
             None => return,
@@ -1119,7 +1135,11 @@ impl App {
         let agent = self.agent.borrow();
         let askpass = self.askpass.borrow();
         let (Some(agent), Some(askpass)) = (agent.as_ref(), askpass.as_ref()) else { return };
-        let l = session::ssh_command(&m, key.as_ref(), &agent.r(), askpass, &[], None);
+        let mut l = session::ssh_command(&m, key.as_ref(), &agent.r(), askpass, &[], None);
+        // démo (captures) : session de démonstration locale à la place de ssh
+        if let (true, Ok(cmd)) = (self.demo, std::env::var("KURA_DEMO_TERM_CMD")) {
+            l.argv = vec!["sh".into(), cmd];
+        }
         let how = match (&key, m.password.as_ref().is_some_and(|p| !p.is_empty())) {
             (Some(k), _) => format!("avec la clé {}", k.name),
             (None, true) => "avec le mot de passe du coffre".into(),

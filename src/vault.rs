@@ -338,7 +338,7 @@ mod tests {
             id: "m1".into(),
             name: "NAS".into(),
             group: "Maison".into(),
-            host: "192.168.1.78".into(),
+            host: "10.0.0.20".into(),
             port: 22,
             user: "getsugah".into(),
             password: Some("sécret".into()),
@@ -394,7 +394,7 @@ mod tests {
         b.machines.push(Machine {
             id: "m2".into(),
             name: "Kaji".into(),
-            host: "192.168.1.32".into(),
+            host: "10.0.0.5".into(),
             port: 22,
             user: "kaji".into(),
             key_id: Some("autre-id".into()),

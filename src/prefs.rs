@@ -209,7 +209,7 @@ mod tests {
         let h = std::env::temp_dir().join(format!("kura-home-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&h);
         std::fs::create_dir_all(h.join(".ssh")).unwrap();
-        let orig = "Host gitea\n    HostName 192.168.1.78\n    Port 222\n";
+        let orig = "Host gitea\n    HostName 10.0.0.20\n    Port 222\n";
         std::fs::write(h.join(".ssh/config"), orig).unwrap();
         let sock = Path::new("/run/user/1000/kura/agent.sock");
         integration_enable_at(&h, sock).unwrap();

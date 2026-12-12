@@ -420,23 +420,23 @@ mod tests {
 
     #[test]
     fn commandes() {
-        assert_eq!(p("ssh getsugah@192.168.1.32").unwrap().1, "192.168.1.32");
+        assert_eq!(p("ssh alex@10.0.0.5").unwrap().1, "10.0.0.5");
         let (u, h, port, k) = p("ssh -i ~/k -o IdentitiesOnly=yes -p 2222 builder@10.0.0.5 ls -i x").unwrap();
         assert_eq!((u.as_str(), h.as_str(), port), ("builder", "10.0.0.5", 2222));
         assert!(k.unwrap().ends_with("k"));
-        let (u, h, _, k) = p("sshfs kaji@192.168.1.32:/home/kaji/Dev ~/Dev-Kaji -o IdentityFile=\"$HOME/x/id\" -o IdentitiesOnly=yes").unwrap();
-        assert_eq!((u.as_str(), h.as_str()), ("kaji", "192.168.1.32"));
+        let (u, h, _, k) = p("sshfs alex@10.0.0.5:/home/alex/Dev ~/Dev-pc -o IdentityFile=\"$HOME/x/id\" -o IdentitiesOnly=yes").unwrap();
+        assert_eq!((u.as_str(), h.as_str()), ("alex", "10.0.0.5"));
         assert!(k.unwrap().to_string_lossy().ends_with("/x/id"));
         let (_, _, _, k) = p("ssh-copy-id -i ~/.ssh/a.pub getsugah@1.2.3.4").unwrap();
         assert!(k.unwrap().to_string_lossy().ends_with(".ssh/a"));
-        assert_eq!(p("scp fichier.txt kaji@1.2.3.4:/tmp").unwrap().1, "1.2.3.4");
+        assert_eq!(p("scp fichier.txt alex@1.2.3.4:/tmp").unwrap().1, "1.2.3.4");
         assert_eq!(p("scp -P 222 a b@h:/x").unwrap().2, 222);
     }
 
     #[test]
     fn hotes() {
-        assert!(is_host("192.168.1.5"));
-        assert!(!is_host("192.168.132"));
+        assert!(is_host("10.0.0.7"));
+        assert!(!is_host("10.0.132"));
         assert!(is_host("nas.home"));
         assert!(!is_host("$HOST"));
     }

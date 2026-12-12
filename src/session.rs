@@ -391,9 +391,9 @@ mod tests {
         // autre question que le mot de passe : refus
         assert_eq!(run_client(&ap.sock, &t, "Are you sure you want to continue connecting?").0, 1);
         // le mot de passe, une fois
-        assert_eq!(run_client(&ap.sock, &t, "getsugah@192.168.1.14's password: "), (0, "pa$$ 'mot' é".into()));
+        assert_eq!(run_client(&ap.sock, &t, "alex@10.0.0.42's password: "), (0, "pa$$ 'mot' é".into()));
         // jeton déjà utilisé : refus
-        assert_eq!(run_client(&ap.sock, &t, "getsugah@192.168.1.14's password: ").0, 1);
+        assert_eq!(run_client(&ap.sock, &t, "alex@10.0.0.42's password: ").0, 1);
         // mauvais jeton : refus
         assert_eq!(run_client(&ap.sock, "faux", "password: ").0, 1);
         let _ = std::fs::remove_dir_all(&dir);

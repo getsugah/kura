@@ -240,6 +240,11 @@ impl App {
                 cmd.env(k, v);
             }
         }
+        // démo (captures) : serveur SFTP local d'OpenSSH dans un dossier de démonstration
+        if let (true, Ok(d)) = (self.demo, std::env::var("KURA_DEMO_SFTP_DIR")) {
+            cmd = std::process::Command::new("/usr/lib/openssh/sftp-server");
+            cmd.args(["-d", &d]);
+        }
         let (tx, rx) = sftp::spawn(cmd);
         *p.tx.borrow_mut() = Some(tx);
         let gen = p.gen.get() + 1;
@@ -308,7 +313,12 @@ impl App {
             }
             Ev::Listed(path, entries) => {
                 *p.remote_dir.borrow_mut() = path.clone();
-                p.remote_path.set_text(&path);
+                // démo (captures) : chemin affiché sous /srv au lieu du dossier de démonstration
+                let shown = match (self.demo, std::env::var("KURA_DEMO_SFTP_ROOT")) {
+                    (true, Ok(root)) => path.replacen(&root, "/srv", 1),
+                    _ => path.clone(),
+                };
+                p.remote_path.set_text(&shown);
                 *p.remote_entries.borrow_mut() = entries;
                 self.render(Side::Remote);
             }
